@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>character.glb test</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #111; color: #ddd; font: 14px system-ui, sans-serif; }
+  #wrap { height: 100%; display: flex; align-items: center; justify-content: center; }
+  #stage { height: 100%; aspect-ratio: 9 / 16; max-width: 100%; position: relative; }
+  #stage canvas { width: 100%; height: 100%; display: block; }
+  #ui { position: absolute; left: 12px; top: 12px; display: flex; gap: 8px; align-items: center; }
+  button { background: #2b313c; color: #eee; border: 1px solid #4a5363; border-radius: 6px; padding: 6px 12px; cursor: pointer; }
+  #status { opacity: .8; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="wrap"><div id="stage"><div id="ui"><span id="status">loading…</span></div></div></div>
+<script type="module">
+import * as THREE from 'three';
+import { setupLighting, loadCharacter } from './loader_snippet.js';
+
+const stage = document.getElementById('stage');
+const status = document.getElementById('status');
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+stage.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x1d2026);
+const camera = new THREE.PerspectiveCamera(35, 9 / 16, 0.1, 50);
+camera.position.set(0, 1.1, 4.2);
+camera.lookAt(0, 0.95, 0);
+setupLighting(renderer, scene);
+
+const ground = new THREE.Mesh(new THREE.CircleGeometry(3, 48),
+  new THREE.MeshStandardMaterial({ color: 0x2a2e36, roughness: 1 }));
+ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+
+function resize() {
+  const w = stage.clientWidth, h = stage.clientHeight;
+  renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize); resize();
+
+const clock = new THREE.Clock();
+const character = await loadCharacter(scene, 'character.glb', {
+  onProgress: (p) => status.textContent = `loading ${Math.round(p * 100)}%`
+});
+
+// first clip in the file
+const first = character.clips[0];
+if (first) character.play(first, 0);
+status.textContent = character.clips.length ? `playing: ${first}` : 'load failed (placeholder)';
+for (const name of character.clips) {
+  const b = document.createElement('button'); b.textContent = name;
+  b.onclick = () => { character.play(name); status.textContent = `playing: ${name}`; };
+  document.getElementById('ui').appendChild(b);
+}
+
+const box = new THREE.Box3().setFromObject(character.root);
+window.__test = {
+  clips: character.clips,
+  durations: Object.fromEntries(Object.entries(character.actions).map(([k, a]) => [k, a.getClip().duration])),
+  height: +(box.max.y - box.min.y).toFixed(3),
+  minY: +box.min.y.toFixed(3),
+  bones: (() => { let n = 0; character.root.traverse(o => { if (o.isBone) n++; }); return n; })(),
+};
+console.log('TEST', JSON.stringify(window.__test));
+
+renderer.setAnimationLoop(() => {
+  character.mixer?.update(clock.getDelta());
+  renderer.render(scene, camera);
+});
+</script>
+</body>
+</html>
